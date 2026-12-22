@@ -4,7 +4,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-#     http://www.apache.org/licenses/LICENSE-2.0
+#     http://apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -12,7 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unidecode import unidecode
+import unicodedata
+
+
+def _unidecode_fallback(s: str) -> str:
+    """Fallback unidecode using stdlib."""
+    try:
+        return unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode('ascii')
+    except Exception:
+        return ''
+
+
+# Try to import unidecode, fall back to stdlib implementation if not available
+try:
+    from unidecode import unidecode
+except ImportError:
+    unidecode = _unidecode_fallback
+
 
 def visual_normalize(text: str) -> str:
     homoglyphs = {
@@ -44,10 +60,32 @@ def visual_normalize(text: str) -> str:
         # Zero-width / invisible characters — collapse to space
         '\u200b': ' ', '\u200c': ' ', '\u200d': ' ', '\ufeff': ' '
     }
-    return "".join(homoglyphs.get(c, c) for c in text)
+    
+    # Apply NFKC normalization first
+    text = unicodedata.normalize('NFKC', text)
+    
+    # Strip bidi/invisible control chars
+    bidi_invisible_chars = set()
+    for i in range(0x2000, 0x3FFF):  # East Asian box drawing and other invisible
+        if unicodedata.category(chr(i)) == 'Co':
+            bidi_invisible_chars.add(chr(i))
+    
+    bidi_invisible_chars.update(['\u2060', '\u00ad', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069'])
+    
+    result = []
+    for c in text:
+        if c in bidi_invisible_chars:
+            continue
+        elif c in homoglyphs:
+            result.append(homoglyphs[c])
+        else:
+            result.append(c)
+    
+    return ''.join(result)
+
 
 def normalize_text(text: str) -> str:
     clean = visual_normalize(text)
     deunicoded = unidecode(clean)
     # Filter out all whitespace and convert to lowercase
-    return "".join(c for c in deunicoded if not c.isspace()).lower()
+    return ''.join(c for c in deunicoded if not c.isspace()).lower()
