@@ -12,7 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unidecode import unidecode
+from unicodedata import normalize
+
+try:
+    from unidecode import unidecode
+except ImportError:
+    def unidecode(s: str) -> str:
+        """Fallback unidecode using stdlib only."""
+        return s.encode('ascii', 'ignore').decode('ascii')
 
 def visual_normalize(text: str) -> str:
     homoglyphs = {
@@ -41,10 +48,28 @@ def visual_normalize(text: str) -> str:
         'Ρ': 'p', 'ρ': 'p',
         'Τ': 't', 'τ': 't',
         'Χ': 'x', 'χ': 'x',
-        # Zero-width / invisible characters — collapse to space
-        '\u200b': ' ', '\u200c': ' ', '\u200d': ' ', '\ufeff': ' '
+        # Bidi/zero-width control chars — skip entirely (they are invisible)
+        '\u200b': None, '\u200c': None, '\u200d': None, '\ufeff': None, '\u2060': None, '\u00ad': None,
     }
-    return "".join(homoglyphs.get(c, c) for c in text)
+
+    bidi_range = set(range(ord('\u202a'), ord('\u202e') + 1))
+    zero_width_range = set(range(ord('\u2066'), ord('\u2069') + 1))
+    bidi_range.update(zero_width_range)
+
+    # Normalize NFKC first (compatibility normalization)
+    text = normalize('NFKC', text)
+
+    # Loop over chars, skip invisible/bidi control chars, apply homoglyphs
+    result_chars = []
+    for ch in text:
+        if ch in bidi_range:
+            continue  # skip invisible bdi/zero-width chars
+        elif ch in homoglyphs and homoglyphs[ch] is not None:
+            result_chars.append(homoglyphs[ch])
+        else:
+            result_chars.append(ch)
+
+    return "".join(result_chars)
 
 def normalize_text(text: str) -> str:
     clean = visual_normalize(text)
