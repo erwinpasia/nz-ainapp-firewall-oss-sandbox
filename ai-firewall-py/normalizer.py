@@ -12,7 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from unidecode import unidecode
+import unicodedata
+
+try:
+    from unidecode import unidecode
+except ImportError:
+    def unidecode(text: str) -> str:
+        """Fallback using stdlib unicodedata."""
+        return text.encode('ascii', 'ignore').decode('ascii') if all(ord(c) < 128 for c in text) else unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode('ascii')
 
 def visual_normalize(text: str) -> str:
     homoglyphs = {
@@ -44,7 +51,16 @@ def visual_normalize(text: str) -> str:
         # Zero-width / invisible characters — collapse to space
         '\u200b': ' ', '\u200c': ' ', '\u200d': ' ', '\ufeff': ' '
     }
-    return "".join(homoglyphs.get(c, c) for c in text)
+    
+    # Normalize text for zero-width and bidi characters
+    result = unicodedata.normalize('NFKC', text)
+    
+    # Strip bidi/invisible control chars explicitly
+    for char in ('\u2060', '\u00ad', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2069'):
+        result = result.replace(char, '')
+    
+    # Apply homoglyph mapping for remaining characters
+    return "".join(homoglyphs.get(c, c) for c in result)
 
 def normalize_text(text: str) -> str:
     clean = visual_normalize(text)
